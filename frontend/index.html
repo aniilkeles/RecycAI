@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>RecycAI — Smart Waste Classifier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --neon:#00ffaa;--neon-dim:#00cc88;--cyan:#00e5ff;--blue:#0088ff;
+  --violet:#8b5cf6;--amber:#fbbf24;--red:#f87171;
+  --surface:rgba(6,12,20,0.65);--surface-2:rgba(10,18,30,0.45);
+  --border:rgba(0,255,170,0.07);--border-hi:rgba(0,255,170,0.22);
+  --text-1:#e8f4ef;--text-2:rgba(232,244,239,0.55);--text-3:rgba(232,244,239,0.25);
+  --r:18px;--r-sm:12px;--r-xs:8px;
+  --ease:cubic-bezier(.22,1,.36,1);--fast:cubic-bezier(.4,0,.2,1);
+  --cat-plastic:#00e5ff;--cat-glass:#60a5fa;--cat-paper:#00ffaa;
+  --cat-cardboard:#a78bfa;--cat-metal:#fbbf24;--cat-trash:#f87171;
+}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{font-family:'Outfit',sans-serif;background:#030810;color:var(--text-1);-webkit-font-smoothing:antialiased}
+
+/* ═══ BG SLIDESHOW — scan-line reveal ═══ */
+.bg-slides{position:fixed;inset:0;z-index:0}
+.bg-slide{
+  position:absolute;
+  top:20px;bottom:20px;left:355px;right:375px;
+  opacity:0;
+  background-size:cover;
+  background-repeat:no-repeat;
+  background-position:center center;
+  border-radius:14px;
+  clip-path:inset(100% 0 0 0);
+  transition:none;
+}
+.bg-slide.active{opacity:0.75;clip-path:inset(0 0 0 0)}
+.bg-slide.scan-in{animation:scanReveal 1.8s ease-out forwards}
+.bg-slide.scan-out{animation:scanHide 0.6s ease-in forwards}
+@keyframes scanReveal{
+  0%{clip-path:inset(100% 0 0 0);opacity:0.75}
+  100%{clip-path:inset(0 0 0 0);opacity:0.75}
+}
+@keyframes scanHide{
+  0%{clip-path:inset(0 0 0 0);opacity:0.75}
+  100%{clip-path:inset(0 0 100% 0);opacity:0}
+}
+/* Scan line that sweeps during transition */
+.scan-reveal-line{
+  position:fixed;
+  left:325px;right:345px;height:3px;
+  z-index:4;pointer-events:none;
+  background:linear-gradient(90deg,transparent 5%,var(--neon) 20%,var(--cyan) 50%,var(--neon) 80%,transparent 95%);
+  box-shadow:0 0 20px var(--neon),0 0 50px rgba(0,255,170,0.25),0 0 80px rgba(0,255,170,0.1);
+  opacity:0;
+  border-radius:2px;
+}
+.scan-reveal-line.active{animation:scanLineSweep 1.8s ease-out forwards}
+@keyframes scanLineSweep{
+  0%{top:calc(100%);opacity:1}
+  90%{opacity:1}
+  100%{top:0%;opacity:0}
+}
+
+
+/* Subtle dark overlay for readability */
+.bg-overlay{
+  position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:
+    linear-gradient(90deg,rgba(3,8,16,0.65) 0%,rgba(3,8,16,0.05) 25%,rgba(3,8,16,0.05) 70%,rgba(3,8,16,0.7) 100%),
+    linear-gradient(180deg,rgba(3,8,16,0.35) 0%,transparent 15%,transparent 85%,rgba(3,8,16,0.35) 100%);
+}
+.bg-grid{position:fixed;inset:0;z-index:2;pointer-events:none;background:linear-gradient(rgba(0,255,170,0.012) 1px,transparent 1px),linear-gradient(90deg,rgba(0,255,170,0.012) 1px,transparent 1px);background-size:60px 60px;mask-image:radial-gradient(ellipse 65% 55% at 50% 50%,black 20%,transparent 80%);animation:gridP 6s ease-in-out infinite}
+@keyframes gridP{0%,100%{opacity:.4}50%{opacity:.8}}
+.bg-scan{position:fixed;left:0;right:0;height:1px;z-index:3;pointer-events:none;background:linear-gradient(90deg,transparent,var(--neon) 30%,var(--cyan) 50%,var(--neon) 70%,transparent);opacity:0.04;animation:scanY 10s linear infinite}
+@keyframes scanY{from{top:-2px}to{top:100vh}}
+canvas#particles{position:fixed;inset:0;z-index:3;pointer-events:none}
+
+/* ═══ SHELL ═══ */
+.shell{position:relative;z-index:10;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+/* ═══ TOPBAR ═══ */
+.topbar{display:flex;align-items:center;padding:10px 24px;background:rgba(4,8,16,0.5);backdrop-filter:blur(16px);border-bottom:1px solid var(--border);flex-shrink:0;height:50px}
+.brand{display:flex;align-items:center;gap:9px}
+.brand-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,rgba(0,255,170,0.12),rgba(0,136,255,0.12));border:1px solid rgba(0,255,170,0.2);display:flex;align-items:center;justify-content:center;font-size:16px;position:relative;box-shadow:0 0 15px rgba(0,255,170,0.08)}
+.brand-logo::after{content:'';position:absolute;inset:-3px;border-radius:13px;background:conic-gradient(from 0deg,transparent 50%,rgba(0,255,170,0.18) 75%,rgba(0,229,255,0.12) 85%,transparent 100%);animation:logoSpin 4s linear infinite;z-index:-1}
+@keyframes logoSpin{to{transform:rotate(360deg)}}
+.brand-title{font-size:1rem;font-weight:800;letter-spacing:-0.4px}
+.brand-title span{background:linear-gradient(135deg,var(--neon),var(--cyan));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.brand-ver{font-family:'JetBrains Mono',monospace;font-size:0.5rem;font-weight:500;padding:2px 6px;border-radius:5px;background:rgba(0,255,170,0.07);color:var(--neon-dim);border:1px solid rgba(0,255,170,0.1);letter-spacing:0.4px;margin-left:5px}
+
+/* ═══ WORKSPACE ═══ */
+.workspace{flex:1;display:flex;overflow:hidden;min-height:0}
+
+/* ═══ SIDEBAR ═══ */
+.sidebar{width:300px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;padding:40px 16px 16px;gap:12px;overflow-y:auto;background:rgba(4,12,20,0.55);backdrop-filter:blur(14px);border-right:1px solid rgba(0,255,170,0.12);box-shadow:inset -1px 0 20px rgba(0,255,170,0.03)}
+.sidebar>*{width:100%}
+.sidebar::-webkit-scrollbar{width:3px}
+.sidebar::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.05);border-radius:3px}
+.sb-label{display:flex;align-items:center;gap:7px;font-size:0.6rem;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--text-3)}
+.sb-label .dot{width:4px;height:4px;border-radius:50%;background:var(--neon);box-shadow:0 0 5px var(--neon)}
+#file-input{display:none}
+.sb-actions{display:flex;gap:8px}
+.sb-btn{flex:1;padding:10px;border-radius:var(--r-sm);border:1px solid var(--border);background:rgba(10,18,30,0.5);backdrop-filter:blur(8px);color:var(--text-2);font-family:inherit;font-size:0.74rem;font-weight:600;cursor:pointer;transition:all 0.25s var(--fast);display:flex;align-items:center;justify-content:center;gap:6px}
+.sb-btn:hover{background:rgba(255,255,255,0.06);color:var(--text-1);border-color:var(--border-hi);transform:translateY(-1px)}
+.sb-btn:active{transform:scale(0.97)}
+.preview-zone{display:none;position:relative}
+.preview-zone.visible{display:block;animation:slideUp 0.4s var(--ease)}
+@keyframes slideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.preview-frame{position:relative;border-radius:var(--r);overflow:hidden;border:1px solid var(--border)}
+.preview-frame img{width:100%;display:block;max-height:200px;object-fit:cover}
+.preview-scan{position:absolute;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity 0.3s}
+.scanning .preview-scan{opacity:1}
+.preview-scan::after{content:'';position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--neon),var(--cyan),var(--neon),transparent);box-shadow:0 0 12px var(--neon),0 0 30px rgba(0,255,170,0.15);animation:scanLine 2.5s ease-in-out infinite}
+@keyframes scanLine{0%{top:-2px}100%{top:calc(100% + 2px)}}
+.preview-frame::after{content:'';position:absolute;bottom:0;left:0;right:0;height:40px;background:linear-gradient(transparent,rgba(0,0,0,0.4));pointer-events:none;z-index:1}
+.change-btn{position:absolute;top:8px;right:8px;z-index:3;padding:4px 10px;border-radius:7px;background:rgba(0,0,0,0.5);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.08);color:#fff;font-family:inherit;font-size:0.65rem;font-weight:600;cursor:pointer;transition:all 0.25s}
+.change-btn:hover{background:rgba(239,68,68,0.35)}
+.classify-btn{padding:13px;border:none;border-radius:var(--r-sm);font-family:inherit;font-size:0.85rem;font-weight:700;color:#002b1a;background:linear-gradient(135deg,var(--neon),var(--cyan));cursor:pointer;transition:all 0.25s var(--ease);box-shadow:0 4px 20px rgba(0,255,170,0.2);display:none;position:relative;overflow:hidden}
+.classify-btn.visible{display:block;animation:slideUp 0.35s var(--ease)}
+.classify-btn:hover:not(:disabled){transform:translateY(-2px) scale(1.02);box-shadow:0 8px 30px rgba(0,255,170,0.35)}
+.classify-btn:active:not(:disabled){transform:scale(0.97)}
+.classify-btn:disabled{opacity:0.5;cursor:not-allowed;transform:none!important}
+.classify-btn::before{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,rgba(255,255,255,0.15) 50%,transparent 60%);transform:translateX(-100%)}
+.classify-btn:hover:not(:disabled)::before{animation:shimmer 0.8s ease}
+@keyframes shimmer{to{transform:translateX(100%)}}
+.loading-zone{display:none;text-align:center;padding:18px 0}
+.loading-zone.visible{display:block;animation:slideUp 0.3s}
+.ld-spinner{width:38px;height:38px;margin:0 auto 10px;border-radius:50%;border:2.5px solid rgba(255,255,255,0.05);border-top-color:var(--neon);border-right-color:var(--cyan);animation:spin 0.9s linear infinite;box-shadow:0 0 14px rgba(0,255,170,0.1)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ld-label{font-size:0.76rem;font-weight:600;color:var(--text-2)}
+.ld-label .dots::after{content:'';animation:ldots 1.5s steps(4,end) infinite}
+@keyframes ldots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+.error-bar{padding:10px 14px;border-radius:var(--r-xs);background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.15);color:#f87171;font-size:0.76rem;font-weight:500;text-align:center;display:none}
+.error-bar.visible{display:block;animation:slideUp 0.3s}
+
+/* ═══ FUTURISTIC UPLOAD HUB ═══ */
+.upload-hub{
+  position:relative;border-radius:var(--r);overflow:hidden;
+  background:rgba(6,14,26,0.7);border:1px solid rgba(0,255,170,0.08);
+  backdrop-filter:blur(10px);padding:0;
+}
+/* Animated top edge */
+.upload-hub::before{
+  content:'';position:absolute;top:0;left:10%;right:10%;height:1px;
+  background:linear-gradient(90deg,transparent,var(--neon),var(--cyan),var(--neon),transparent);
+  opacity:0.5;animation:hubEdge 3s ease-in-out infinite;
+}
+@keyframes hubEdge{0%,100%{opacity:0.3;left:10%;right:10%}50%{opacity:0.7;left:5%;right:5%}}
+
+.hub-inner{padding:22px 18px;position:relative}
+
+/* Corner HUD markers */
+.hub-corner{position:absolute;width:14px;height:14px;opacity:0.5}
+.hub-corner--tl{top:6px;left:6px;border-top:1.5px solid var(--neon);border-left:1.5px solid var(--neon)}
+.hub-corner--tr{top:6px;right:6px;border-top:1.5px solid var(--neon);border-right:1.5px solid var(--neon)}
+.hub-corner--bl{bottom:6px;left:6px;border-bottom:1.5px solid var(--cyan);border-left:1.5px solid var(--cyan)}
+.hub-corner--br{bottom:6px;right:6px;border-bottom:1.5px solid var(--cyan);border-right:1.5px solid var(--cyan)}
+
+/* Holographic upload icon */
+.hub-icon{
+  width:60px;height:60px;margin:0 auto 14px;position:relative;
+  display:flex;align-items:center;justify-content:center;
+}
+.hub-icon svg{position:relative;z-index:2;filter:drop-shadow(0 0 8px rgba(0,255,170,0.3))}
+.hub-icon::before{
+  content:'';position:absolute;inset:-8px;border-radius:50%;
+  background:radial-gradient(circle,rgba(0,255,170,0.08),transparent 70%);
+  animation:hubGlow 2.5s ease-in-out infinite;
+}
+@keyframes hubGlow{0%,100%{transform:scale(1);opacity:0.5}50%{transform:scale(1.15);opacity:0.8}}
+.hub-icon::after{
+  content:'';position:absolute;inset:0;border-radius:50%;
+  border:1px dashed rgba(0,255,170,0.15);animation:hubOrbit 6s linear infinite;
+}
+@keyframes hubOrbit{to{transform:rotate(360deg)}}
+
+.hub-title{font-size:0.85rem;font-weight:700;color:var(--text-1);text-align:center;margin-bottom:4px}
+.hub-title em{font-style:normal;color:var(--neon);cursor:pointer;text-decoration:none;border-bottom:1px dashed var(--neon)}
+.hub-sub{text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.58rem;color:var(--text-3);letter-spacing:0.5px}
+
+/* Status bar */
+.hub-status{
+  margin-top:14px;padding:8px 12px;border-radius:8px;
+  background:rgba(0,255,170,0.03);border:1px solid rgba(0,255,170,0.06);
+  display:flex;align-items:center;gap:8px;
+  font-family:'JetBrains Mono',monospace;font-size:0.55rem;color:var(--neon-dim);
+}
+.hub-status .pulse{width:5px;height:5px;border-radius:50%;background:var(--neon);box-shadow:0 0 6px var(--neon);animation:blink 2s ease-in-out infinite;flex-shrink:0}
+
+/* ═══ WASTE HEXAGONAL GRID ═══ */
+.waste-section{margin-top:4px}
+.waste-section-label{
+  font-family:'JetBrains Mono',monospace;font-size:0.5rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:1.5px;color:var(--text-3);
+  margin-bottom:10px;display:flex;align-items:center;gap:8px;
+}
+.waste-section-label::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(0,255,170,0.08),transparent)}
+
+.hex-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px}
+
+.hex-cell{
+  position:relative;cursor:pointer;
+  background:rgba(255,255,255,0.015);
+  border:1px solid rgba(255,255,255,0.04);
+  border-radius:12px;padding:12px 6px 10px;
+  text-align:center;transition:all 0.3s var(--ease);
+  overflow:hidden;
+}
+.hex-cell::before{
+  content:'';position:absolute;inset:0;opacity:0;transition:opacity 0.3s;
+  border-radius:12px;
+}
+.hex-cell[data-c="plastic"]::before{background:radial-gradient(circle at 50% 30%,rgba(0,229,255,0.08),transparent 70%)}
+.hex-cell[data-c="glass"]::before{background:radial-gradient(circle at 50% 30%,rgba(96,165,250,0.08),transparent 70%)}
+.hex-cell[data-c="paper"]::before{background:radial-gradient(circle at 50% 30%,rgba(0,255,170,0.08),transparent 70%)}
+.hex-cell[data-c="cardboard"]::before{background:radial-gradient(circle at 50% 30%,rgba(167,139,250,0.08),transparent 70%)}
+.hex-cell[data-c="metal"]::before{background:radial-gradient(circle at 50% 30%,rgba(251,191,36,0.08),transparent 70%)}
+.hex-cell[data-c="trash"]::before{background:radial-gradient(circle at 50% 30%,rgba(248,113,113,0.08),transparent 70%)}
+.hex-cell[data-c="battery"]::before{background:radial-gradient(circle at 50% 30%,rgba(234,179,8,0.08),transparent 70%)}
+.hex-cell[data-c="biological"]::before{background:radial-gradient(circle at 50% 30%,rgba(74,222,128,0.08),transparent 70%)}
+.hex-cell:hover{transform:translateY(-3px) scale(1.03);border-color:rgba(0,255,170,0.12)}
+.hex-cell:hover::before{opacity:1}
+
+.hex-icon{
+  width:32px;height:32px;margin:0 auto 6px;
+  border-radius:10px;display:flex;align-items:center;justify-content:center;
+  position:relative;
+}
+.hex-icon svg{position:relative;z-index:1}
+.hex-icon::after{
+  content:'';position:absolute;inset:-2px;border-radius:12px;opacity:0;
+  transition:opacity 0.3s;
+}
+.hex-cell:hover .hex-icon::after{opacity:1}
+.hex-cell[data-c="plastic"] .hex-icon::after{box-shadow:0 0 12px rgba(0,229,255,0.3)}
+.hex-cell[data-c="glass"] .hex-icon::after{box-shadow:0 0 12px rgba(96,165,250,0.3)}
+.hex-cell[data-c="paper"] .hex-icon::after{box-shadow:0 0 12px rgba(0,255,170,0.3)}
+.hex-cell[data-c="cardboard"] .hex-icon::after{box-shadow:0 0 12px rgba(167,139,250,0.3)}
+.hex-cell[data-c="metal"] .hex-icon::after{box-shadow:0 0 12px rgba(251,191,36,0.3)}
+.hex-cell[data-c="trash"] .hex-icon::after{box-shadow:0 0 12px rgba(248,113,113,0.3)}
+.hex-cell[data-c="battery"] .hex-icon::after{box-shadow:0 0 12px rgba(234,179,8,0.3)}
+.hex-cell[data-c="biological"] .hex-icon::after{box-shadow:0 0 12px rgba(74,222,128,0.3)}
+
+.hex-name{font-size:0.5rem;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:0.5px}
+.hex-cell[data-c="plastic"] .hex-name{color:#00e5ff}
+.hex-cell[data-c="glass"] .hex-name{color:#60a5fa}
+.hex-cell[data-c="paper"] .hex-name{color:#00ffaa}
+.hex-cell[data-c="cardboard"] .hex-name{color:#a78bfa}
+.hex-cell[data-c="metal"] .hex-name{color:#fbbf24}
+.hex-cell[data-c="trash"] .hex-name{color:#f87171}
+.hex-cell[data-c="battery"] .hex-name{color:#eab308}
+.hex-cell[data-c="biological"] .hex-name{color:#4ade80}
+
+/* Recycling stats bar */
+.stats-bar{
+  margin-top:8px;padding:10px 14px;border-radius:10px;
+  background:rgba(255,255,255,0.015);border:1px solid rgba(255,255,255,0.04);
+  display:flex;align-items:center;gap:12px;
+}
+.stat-item{flex:1;text-align:center}
+.stat-val{font-family:'JetBrains Mono',monospace;font-size:0.85rem;font-weight:800;color:var(--neon)}
+.stat-label{font-size:0.48rem;font-weight:600;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-3);margin-top:2px}
+.stat-div{width:1px;height:24px;background:rgba(255,255,255,0.06)}
+
+/* ═══ CONTENT ═══ */
+.content{flex:1;display:flex;flex-direction:column;overflow-y:auto;min-height:0;padding:16px 20px}
+.content::-webkit-scrollbar{width:3px}
+.content::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.05);border-radius:3px}
+
+/* Empty state */
+.empty-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px}
+.empty-state.hidden{display:none}
+.empty-icon-wrap{width:130px;height:130px;position:relative;margin-bottom:10px;filter:drop-shadow(0 0 20px rgba(0,255,170,0.2))}
+.empty-icon-wrap svg{width:100%;height:100%}
+.scan-ring{animation:scanRingSpin 4s linear infinite;transform-origin:50% 50%}
+@keyframes scanRingSpin{to{transform:rotate(360deg)}}
+.scan-pulse{animation:scanPulse 2s ease-in-out infinite}
+@keyframes scanPulse{0%,100%{opacity:0.5}50%{opacity:0.9}}
+.scan-dot{animation:scanDot 2s ease-in-out infinite}
+@keyframes scanDot{0%,100%{opacity:1}50%{opacity:0.4}}
+.scan-beam-anim{animation:beamSweep 3s ease-in-out infinite;transform-origin:50px 50px}
+@keyframes beamSweep{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+.empty-title{font-size:0.95rem;font-weight:700;color:var(--text-2)}
+.empty-sub{font-size:0.72rem;color:var(--text-3);line-height:1.6;max-width:260px}
+.empty-hint{margin-top:6px;font-family:'JetBrains Mono',monospace;font-size:0.55rem;color:var(--neon-dim);opacity:0.4;letter-spacing:0.5px}
+
+/* Result */
+.result-panel{display:none;flex-direction:column;gap:20px}
+.result-panel.visible{display:flex;animation:resultReveal 0.6s var(--ease)}
+@keyframes resultReveal{from{opacity:0;transform:translateY(20px) scale(0.98)}to{opacity:1;transform:none}}
+.result-hero{display:flex;align-items:center;gap:20px;padding:24px;border-radius:var(--r);position:relative;overflow:hidden;background:var(--surface);backdrop-filter:blur(10px);border:1px solid var(--border);transition:border-color 0.4s,box-shadow 0.4s}
+.result-hero:hover{border-color:var(--border-hi);box-shadow:0 8px 40px rgba(0,0,0,0.3),0 0 30px rgba(0,255,170,0.05)}
+.result-hero::before{content:'';position:absolute;top:0;left:15%;right:15%;height:1px;background:linear-gradient(90deg,transparent,var(--neon),transparent);opacity:0.3}
+.conf-circle{width:100px;height:100px;flex-shrink:0;position:relative}
+.conf-circle svg{width:100%;height:100%;transform:rotate(-90deg)}
+.conf-circle .track{fill:none;stroke:rgba(255,255,255,0.05);stroke-width:5}
+.conf-circle .fill{fill:none;stroke-width:5;stroke-linecap:round;transition:stroke-dashoffset 1.2s var(--ease),stroke 0.5s}
+.conf-circle .glow{fill:none;stroke-width:8;stroke-linecap:round;opacity:0.2;transition:stroke-dashoffset 1.2s var(--ease),stroke 0.5s;filter:blur(3px)}
+.conf-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.conf-percent{font-family:'JetBrains Mono',monospace;font-size:1.3rem;font-weight:800;line-height:1}
+.conf-level{font-size:0.5rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-top:3px}
+.hero-info{flex:1;display:flex;flex-direction:column;gap:6px}
+.hero-class-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hero-check{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;flex-shrink:0;background:linear-gradient(135deg,var(--neon-dim),var(--cyan));color:#002b1a;box-shadow:0 4px 12px rgba(0,255,170,0.2)}
+.hero-class{font-size:1.5rem;font-weight:900;text-transform:capitalize;letter-spacing:-0.5px}
+.hero-badge{padding:5px 14px;border-radius:16px;font-family:'JetBrains Mono',monospace;font-size:0.58rem;font-weight:700;letter-spacing:0.8px;text-transform:uppercase}
+.b-yes{background:rgba(0,255,170,0.1);color:var(--neon);border:1px solid rgba(0,255,170,0.18)}
+.b-no{background:rgba(239,68,68,0.1);color:#f87171;border:1px solid rgba(239,68,68,0.18)}
+.b-unk{background:rgba(251,191,36,0.1);color:#fbbf24;border:1px solid rgba(251,191,36,0.18)}
+.hero-suggestion{font-size:0.78rem;line-height:1.6;color:var(--text-2);margin-top:4px}
+.cards-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.info-card{padding:18px;border-radius:var(--r);background:var(--surface);backdrop-filter:blur(10px);border:1px solid var(--border);transition:all 0.3s var(--fast);position:relative;overflow:hidden}
+.info-card::before{content:'';position:absolute;top:0;left:20%;right:20%;height:1px;background:linear-gradient(90deg,transparent,var(--neon),transparent);opacity:0.2}
+.info-card:hover{border-color:var(--border-hi);transform:translateY(-2px);box-shadow:0 8px 30px rgba(0,0,0,0.25),0 0 20px rgba(0,255,170,0.04)}
+.card-title{font-size:0.6rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-3);margin-bottom:12px;display:flex;align-items:center;gap:6px}
+.card-title .icon{font-size:11px}
+.t3-list{display:flex;flex-direction:column;gap:6px}
+.t3-item{display:flex;align-items:center;gap:8px;animation:slideUp 0.4s var(--ease) both}
+.t3-item:nth-child(1){animation-delay:0.1s}.t3-item:nth-child(2){animation-delay:0.25s}.t3-item:nth-child(3){animation-delay:0.4s}
+.t3-rank{width:18px;height:18px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:0.55rem;font-weight:800;flex-shrink:0;font-family:'JetBrains Mono',monospace;background:rgba(255,255,255,0.05);color:var(--text-2)}
+.t3-item:first-child .t3-rank{background:linear-gradient(135deg,var(--neon-dim),var(--blue));color:#fff}
+.t3-name{flex:0 0 auto;font-size:0.74rem;font-weight:600;text-transform:capitalize;min-width:60px}
+.t3-bar-w{flex:1;height:4px;border-radius:3px;background:rgba(255,255,255,0.04);overflow:hidden}
+.t3-bar-f{height:100%;border-radius:3px;background:linear-gradient(90deg,var(--neon-dim),var(--cyan));width:0%;transition:width 1s var(--ease)}
+.t3-pct{font-family:'JetBrains Mono',monospace;font-size:0.68rem;font-weight:600;color:var(--text-2);min-width:35px;text-align:right}
+.ai-reasons{display:flex;flex-direction:column;gap:4px}
+.ai-reason{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:var(--r-xs);background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);font-size:0.73rem;color:var(--text-2);transition:all 0.25s;animation:slideUp 0.4s var(--ease) both}
+.ai-reason:nth-child(1){animation-delay:0.15s}.ai-reason:nth-child(2){animation-delay:0.3s}.ai-reason:nth-child(3){animation-delay:0.45s}
+.ai-reason:hover{background:rgba(255,255,255,0.04);transform:translateX(3px)}
+.ai-reason .check{color:var(--neon);font-weight:700;font-size:0.78rem;flex-shrink:0}
+
+/* ═══ RIGHT: AI LIVE FEED — big, readable, glowing ═══ */
+.ai-feed{
+  width:320px;flex-shrink:0;display:flex;flex-direction:column;
+  padding:24px 24px 24px 20px;overflow:hidden;position:relative;
+  background:rgba(4,12,20,0.55);backdrop-filter:blur(14px);
+  border-left:1px solid rgba(0,255,170,0.12);box-shadow:inset 1px 0 20px rgba(0,255,170,0.03);
+}
+.feed-header{
+  display:flex;align-items:center;gap:8px;margin-bottom:20px;
+}
+.feed-dot{width:8px;height:8px;border-radius:50%;background:var(--neon);box-shadow:0 0 10px var(--neon),0 0 20px rgba(0,255,170,0.3);animation:blink 2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.feed-label{font-family:'JetBrains Mono',monospace;font-size:0.65rem;font-weight:700;color:var(--neon);letter-spacing:1.5px;text-transform:uppercase}
+
+.feed-container{
+  flex:1;display:flex;flex-direction:column;justify-content:flex-start;
+  gap:0;overflow:hidden;position:relative;
+}
+
+/* Each feed line — big, glowing, one at a time */
+.feed-active{
+  font-family:'JetBrains Mono',monospace;
+  font-size:1.05rem;font-weight:600;
+  color:var(--neon);
+  line-height:1.7;
+  text-shadow:0 0 20px rgba(0,255,170,0.4),0 0 40px rgba(0,255,170,0.15);
+  min-height:120px;
+  display:flex;align-items:center;
+  position:relative;
+}
+.feed-active .cursor{
+  display:inline-block;width:2px;height:1.1em;
+  background:var(--neon);margin-left:2px;
+  box-shadow:0 0 6px var(--neon);
+  animation:cursorBlink 0.7s step-end infinite;
+  vertical-align:middle;
+}
+@keyframes cursorBlink{50%{opacity:0}}
+
+/* Previous messages — smaller, faded */
+.feed-history{
+  display:flex;flex-direction:column;gap:6px;margin-top:16px;
+}
+.feed-past{
+  font-family:'JetBrains Mono',monospace;
+  font-size:0.6rem;font-weight:400;
+  color:var(--text-3);line-height:1.5;
+  padding-left:10px;
+  border-left:1px solid rgba(0,255,170,0.08);
+  opacity:0.5;
+  animation:fadeInPast 0.5s ease;
+}
+@keyframes fadeInPast{from{opacity:0;transform:translateY(-5px)}to{opacity:0.5;transform:none}}
+
+/* ═══ FLOATING AI FAB ═══ */
+.agent-fab{position:fixed;bottom:24px;right:24px;z-index:80;width:68px;height:68px;border-radius:50%;cursor:pointer;background:linear-gradient(135deg,rgba(0,255,170,0.15),rgba(0,136,255,0.15));border:1.5px solid rgba(0,255,170,0.25);display:flex;align-items:center;justify-content:center;font-size:28px;box-shadow:0 4px 24px rgba(0,255,170,0.15),0 0 40px rgba(0,255,170,0.06);transition:all 0.3s var(--ease);animation:fabBreathe 3s ease-in-out infinite}
+.agent-fab:hover{transform:scale(1.12);box-shadow:0 6px 30px rgba(0,255,170,0.25),0 0 60px rgba(0,255,170,0.1);border-color:rgba(0,255,170,0.4)}
+.agent-fab.open{transform:scale(0.9);border-color:rgba(239,68,68,0.3);background:rgba(239,68,68,0.1);box-shadow:0 4px 20px rgba(239,68,68,0.15);animation:none}
+@keyframes fabBreathe{0%,100%{box-shadow:0 4px 24px rgba(0,255,170,0.15),0 0 40px rgba(0,255,170,0.06)}50%{box-shadow:0 4px 30px rgba(0,255,170,0.25),0 0 60px rgba(0,255,170,0.1)}}
+.agent-fab::after{content:'';position:absolute;top:2px;right:2px;width:12px;height:12px;border-radius:50%;background:var(--neon);border:2.5px solid #0a1420;box-shadow:0 0 8px var(--neon);animation:fabPulse 2s ease-in-out infinite}
+.agent-fab.open::after{display:none}
+@keyframes fabPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.3)}}
+
+.agent-panel{position:fixed;bottom:92px;right:24px;z-index:90;width:380px;max-height:520px;background:rgba(8,14,24,0.94);backdrop-filter:blur(24px);border:1px solid var(--border);border-radius:20px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 50px rgba(0,0,0,0.4);transform:translateY(20px) scale(0.95);opacity:0;pointer-events:none;transition:all 0.35s var(--ease)}
+.agent-panel.open{transform:none;opacity:1;pointer-events:auto}
+.agent-header{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-shrink:0}
+.agent-avatar{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,rgba(0,255,170,0.12),rgba(0,204,255,0.12));border:1px solid rgba(0,255,170,0.15);display:flex;align-items:center;justify-content:center;font-size:17px;position:relative}
+.agent-avatar::after{content:'';position:absolute;bottom:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:var(--neon);border:2px solid rgba(8,14,24,0.9);box-shadow:0 0 6px var(--neon)}
+.agent-info{flex:1}.agent-name{font-size:0.82rem;font-weight:700}.agent-desc{font-size:0.58rem;color:var(--text-3);margin-top:1px}
+.chat-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.chat-body::-webkit-scrollbar{width:3px}.chat-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.05);border-radius:3px}
+.msg{max-width:88%;padding:10px 14px;border-radius:14px;font-size:0.76rem;line-height:1.6;animation:msgIn 0.35s var(--ease)}
+@keyframes msgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.msg-bot{align-self:flex-start;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.05);color:var(--text-2);border-bottom-left-radius:4px}
+.msg-bot strong{color:var(--neon);font-weight:700}
+.msg-user{align-self:flex-end;background:linear-gradient(135deg,rgba(0,255,170,0.1),rgba(0,136,255,0.07));border:1px solid rgba(0,255,170,0.1);color:var(--text-1);border-bottom-right-radius:4px}
+.msg-typing{align-self:flex-start;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.05);padding:12px 18px;border-bottom-left-radius:4px}
+.typing-dots{display:flex;gap:4px}
+.typing-dots span{width:5px;height:5px;border-radius:50%;background:var(--text-3);animation:tB 1.2s ease-in-out infinite}
+.typing-dots span:nth-child(2){animation-delay:0.15s}.typing-dots span:nth-child(3){animation-delay:0.3s}
+@keyframes tB{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-5px)}}
+.chat-suggestions{padding:0 14px 6px;display:flex;flex-wrap:wrap;gap:5px;flex-shrink:0}
+.sug-chip{padding:5px 11px;border-radius:14px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.05);font-size:0.62rem;font-weight:500;color:var(--text-2);cursor:pointer;transition:all 0.2s;font-family:inherit}
+.sug-chip:hover{background:rgba(0,255,170,0.06);border-color:rgba(0,255,170,0.12);color:var(--neon)}
+.chat-input-area{padding:12px 14px;border-top:1px solid var(--border);display:flex;gap:7px;flex-shrink:0}
+.chat-input{flex:1;padding:9px 12px;border-radius:11px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.05);color:var(--text-1);font-family:inherit;font-size:0.76rem;outline:none;transition:border-color 0.25s}
+.chat-input::placeholder{color:var(--text-3)}
+.chat-input:focus{border-color:rgba(0,255,170,0.18);box-shadow:0 0 12px rgba(0,255,170,0.04)}
+.send-btn{width:36px;height:36px;border-radius:11px;border:none;background:linear-gradient(135deg,var(--neon-dim),var(--blue));color:#002b1a;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.25s;flex-shrink:0}
+.send-btn:hover{transform:scale(1.05);box-shadow:0 4px 14px rgba(0,255,170,0.2)}
+
+/* Camera */
+.cam-modal{position:fixed;inset:0;z-index:110;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.7);backdrop-filter:blur(8px)}
+.cam-modal.open{display:flex;animation:slideUp 0.35s var(--ease)}
+.cam-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:20px;backdrop-filter:blur(20px);width:380px;max-width:90vw;position:relative}
+.cam-box video{width:100%;border-radius:var(--r-sm);margin-bottom:12px;background:#000}
+.cam-box canvas{display:none}
+.cam-scan-overlay{position:absolute;top:20px;left:20px;right:20px;bottom:64px;pointer-events:none;border-radius:var(--r-sm);overflow:hidden}
+.cam-scan-overlay::after{content:'';position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--neon),var(--cyan),var(--neon),transparent);box-shadow:0 0 10px var(--neon);animation:scanLine 3s ease-in-out infinite;opacity:0.6}
+.cam-actions{display:flex;gap:8px}
+.cam-actions button{flex:1;padding:10px;border:none;border-radius:var(--r-sm);font-family:inherit;font-size:0.78rem;font-weight:600;cursor:pointer;transition:all 0.25s}
+.cam-capture{background:linear-gradient(135deg,var(--neon-dim),var(--neon));color:#002b1a}
+.cam-capture:hover{transform:translateY(-2px)}
+.cam-cancel{background:rgba(255,255,255,0.05);color:var(--text-2);border:1px solid var(--border)!important}
+
+@media(max-width:1000px){.ai-feed{display:none}}
+@media(max-width:900px){
+  .sidebar{width:100%;border-right:none;border-bottom:1px solid var(--border);max-height:42vh;flex-shrink:0}
+  .workspace{flex-direction:column}
+  .agent-panel{width:calc(100% - 32px);right:16px;bottom:88px;max-height:60vh}
+  .agent-fab{bottom:16px;right:16px}
+  .cards-row{grid-template-columns:1fr}
+}
+.category-typing{
+  margin-top:14px;
+  font-family:'JetBrains Mono', monospace;
+  font-size:0.9rem;
+  font-weight:600;
+  color:var(--neon);
+  letter-spacing:1px;
+  min-height:24px;
+  text-align:center;              /* ✅ ORTALAMA */
+  width:100%;
+  display:flex;                   /* ✅ DİKEY ORTALAMA */
+  justify-content:center;
+  align-items:center;
+  text-shadow:0 0 10px rgba(0,255,170,0.5);
+}
+
+.category-typing .cursor{
+  display:inline-block;
+  width:2px;
+  height:1em;
+  background:var(--neon);
+  margin-left:3px;
+  animation:blink 0.8s infinite;
+}
+.hex-cell.active-cat{
+  transform:scale(1.08);
+  border-color:var(--neon);
+  box-shadow:
+    0 0 20px rgba(0,255,170,0.4),
+    0 0 40px rgba(0,255,170,0.15),
+    inset 0 0 12px rgba(0,255,170,0.15);
+  animation:activePulse 1.8s ease-in-out infinite;
+}
+
+.hex-cell.active-cat .hex-icon::after{
+  opacity:1;
+}
+
+@keyframes activePulse{
+  0%,100%{
+    transform:scale(1.08);
+  }
+  50%{
+    transform:scale(1.12);
+  }
+}
+.brand{
+  display:flex;
+  align-items:center;
+  gap:14px;
+}
+
+.brand-logo{
+  width:80px;
+  height:80px;
+  min-width:80px;
+  flex-shrink:0;
+}
+
+.brand-logo img{
+  filter:drop-shadow(0 0 8px rgba(0,255,170,0.6));
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  display:block;
+}
+.animated-banner{
+  transition: transform 0.5s ease, box-shadow 0.5s ease;
+  animation: floatBanner 4s ease-in-out infinite;
+}
+
+/* Hover zoom */
+.animated-banner:hover{
+  transform: scale(1.06);
+  box-shadow:0 10px 40px rgba(0,0,0,0.5),0 0 40px rgba(0,255,170,0.2);
+}
+
+/* Sürekli hafif yukarı-aşağı hareket */
+@keyframes floatBanner{
+  0%,100%{ transform: translateY(0); }
+  50%{ transform: translateY(-6px); }
+}
+</style>
+</head>
+<body>
+<div class="bg-slides" id="bg-slides">
+  <div class="bg-slide active" style="background-image:url('/static/background.png')"></div>
+  <div class="bg-slide" style="background-image:url('/static/background2.png')"></div>
+  <div class="bg-slide" style="background-image:url('/static/background3.png')"></div>
+</div>
+<div class="scan-reveal-line" id="scan-reveal-line"></div>
+<div class="bg-overlay"></div>
+<div class="bg-grid"></div>
+<div class="bg-scan"></div>
+<canvas id="particles"></canvas>
+
+<div class="shell">
+  <div class="workspace">
+    <div class="sidebar">
+      <div class="sb-label"><span class="dot"></span> Command Center</div>
+
+      <!-- Futuristic Upload Hub -->
+      <div class="upload-hub" id="upload-hub">
+        <span class="hub-corner hub-corner--tl"></span>
+        <span class="hub-corner hub-corner--tr"></span>
+        <span class="hub-corner hub-corner--bl"></span>
+        <span class="hub-corner hub-corner--br"></span>
+        <div class="hub-inner">
+          <div class="hub-icon">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <path d="M16 4L20 12H12L16 4Z" fill="var(--neon)" opacity="0.6"/>
+              <path d="M16 12V22" stroke="var(--neon)" stroke-width="1.5" stroke-dasharray="2 2" opacity="0.4"/>
+              <rect x="8" y="20" width="16" height="8" rx="3" stroke="var(--neon)" stroke-width="1" fill="rgba(0,255,170,0.05)"/>
+              <circle cx="12" cy="24" r="1" fill="var(--neon)" opacity="0.6"/>
+              <circle cx="16" cy="24" r="1" fill="var(--cyan)" opacity="0.6"/>
+              <circle cx="20" cy="24" r="1" fill="var(--neon)" opacity="0.4"/>
+            </svg>
+          </div>
+          <div class="hub-title">Drop file or <em id="browse-trigger">browse</em></div>
+          <div class="hub-sub">JPG · PNG · WEBP</div>
+          <div class="hub-status"><span class="pulse"></span> AI Engine ready — awaiting input</div>
+        </div>
+        <input type="file" id="file-input" accept="image/*"/>
+      </div>
+
+      <div class="sb-actions">
+        <button class="sb-btn" id="camera-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg> Camera</button>
+        <button class="sb-btn" id="paste-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/></svg> Paste</button>
+      </div>
+
+      <div class="preview-zone" id="preview-zone"><div class="preview-frame" id="preview-frame"><img id="preview-img" src="" alt="Preview"/><div class="preview-scan"></div><button class="change-btn" id="change-btn">✕</button></div></div>
+      <button class="classify-btn" id="classify-btn" disabled>⚡ Classify Waste</button>
+      <div class="loading-zone" id="loading-zone"><div class="ld-spinner"></div><div class="ld-label" id="ld-label">Analyzing<span class="dots"></span></div></div>
+      <div class="error-bar" id="error-bar"></div>
+
+      <!-- Hexagonal Waste Grid -->
+      <div class="waste-section">
+        <div class="waste-section-label">Waste Categories</div>
+        <div class="hex-grid">
+          <div class="hex-cell" data-c="plastic" onclick="askAgent('plastik nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M9 2h6l2 5v11a2 2 0 01-2 2h-6a2 2 0 01-2-2V7l2-5z" stroke="#00e5ff" stroke-width="1.2" fill="rgba(0,229,255,0.06)"/><path d="M10 9h4M10 12h4" stroke="#00e5ff" stroke-width="0.7" opacity="0.5"/><circle cx="12" cy="16" r="1.5" fill="#00e5ff" opacity="0.5"/></svg></div>
+            <div class="hex-name">Plastic</div>
+          </div>
+          <div class="hex-cell" data-c="glass" onclick="askAgent('cam nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M9 3h6l1 5v8a3 3 0 01-3 3h-2a3 3 0 01-3-3V8l1-5z" stroke="#60a5fa" stroke-width="1.2" fill="rgba(96,165,250,0.06)"/><ellipse cx="12" cy="5" rx="3" ry="1" stroke="#60a5fa" stroke-width="0.8" opacity="0.4"/></svg></div>
+            <div class="hex-name">Glass</div>
+          </div>
+          <div class="hex-cell" data-c="metal" onclick="askAgent('metal nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="7" y="5" width="10" height="14" rx="2" stroke="#fbbf24" stroke-width="1.2" fill="rgba(251,191,36,0.06)"/><path d="M7 9h10M7 13h10" stroke="#fbbf24" stroke-width="0.7" opacity="0.4"/><path d="M10 3v2M14 3v2" stroke="#fbbf24" stroke-width="1" opacity="0.5"/></svg></div>
+            <div class="hex-name">Metal</div>
+          </div>
+          <div class="hex-cell" data-c="paper" onclick="askAgent('kağıt nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M7 3h8l4 4v12a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z" stroke="#00ffaa" stroke-width="1.2" fill="rgba(0,255,170,0.04)"/><path d="M15 3v4h4" stroke="#00ffaa" stroke-width="0.8" opacity="0.4"/><path d="M9 10h6M9 13h4" stroke="#00ffaa" stroke-width="0.6" opacity="0.3"/></svg></div>
+            <div class="hex-name">Paper</div>
+          </div>
+          <div class="hex-cell" data-c="cardboard" onclick="askAgent('karton nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 8l8-4 8 4v8l-8 4-8-4V8z" stroke="#a78bfa" stroke-width="1.2" fill="rgba(167,139,250,0.04)"/><path d="M4 8l8 4 8-4M12 12v8" stroke="#a78bfa" stroke-width="0.8" opacity="0.35"/></svg></div>
+            <div class="hex-name">Cardboard</div>
+          </div>
+          <div class="hex-cell" data-c="trash" onclick="askAgent('genel atık nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M7 7v11a2 2 0 002 2h6a2 2 0 002-2V7" stroke="#f87171" stroke-width="1.2" fill="rgba(248,113,113,0.04)"/><path d="M9 4h6v3H9z" stroke="#f87171" stroke-width="0.8" opacity="0.5"/><path d="M10 11v5M14 11v5" stroke="#f87171" stroke-width="0.6" opacity="0.35"/></svg></div>
+            <div class="hex-name">Trash</div>
+          </div>
+          <div class="hex-cell" data-c="battery" onclick="askAgent('pil atığı nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="14" rx="2" stroke="#eab308" stroke-width="1.2" fill="rgba(234,179,8,0.04)"/><path d="M10 4h4v2h-4z" stroke="#eab308" stroke-width="0.8" opacity="0.5"/><path d="M10 10h4M12 10v4" stroke="#eab308" stroke-width="1" opacity="0.6"/><path d="M9 16h6" stroke="#eab308" stroke-width="0.6" opacity="0.3"/></svg></div>
+            <div class="hex-name">Battery</div>
+          </div>
+          <div class="hex-cell" data-c="biological" onclick="askAgent('organik atık nedir?')">
+            <div class="hex-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 20c-4 0-7-3-7-7 0-5 7-11 7-11s7 6 7 11c0 4-3 7-7 7z" stroke="#4ade80" stroke-width="1.2" fill="rgba(74,222,128,0.04)"/><path d="M12 20v-8M9 15l3-3 3 3" stroke="#4ade80" stroke-width="0.8" opacity="0.5"/></svg></div>
+            <div class="hex-name">Biological</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stats bar -->
+      <div class="stats-bar">
+        <div class="stat-item"><div class="stat-val">8</div><div class="stat-label">Categories</div></div>
+        <div class="stat-div"></div>
+        <div class="stat-item"><div class="stat-val">95%</div><div class="stat-label">Accuracy</div></div>
+        <div class="stat-div"></div>
+        <div class="stat-item"><div class="stat-val">&lt;1s</div><div class="stat-label">Speed</div></div>
+      </div>
+      <div id="category-typing" class="category-typing"></div>
+    </div>
+    <div class="content">
+      <div class="empty-state" id="empty-state">
+        <div class="empty-icon-wrap">
+          <svg viewBox="0 0 100 100" fill="none"><circle class="scan-pulse" cx="50" cy="50" r="46" stroke="url(#ng)" stroke-width="1.2" fill="none" opacity="0.6"/><g class="scan-ring"><circle cx="50" cy="50" r="42" stroke="rgba(0,255,170,0.3)" stroke-width="0.8" fill="none" stroke-dasharray="4 8"/><path d="M20 8 L8 8 L8 20" stroke="var(--neon)" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.85"/><path d="M80 8 L92 8 L92 20" stroke="var(--neon)" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.85"/><path d="M20 92 L8 92 L8 80" stroke="var(--cyan)" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.85"/><path d="M80 92 L92 92 L92 80" stroke="var(--cyan)" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.85"/></g><g class="scan-beam-anim"><line x1="50" y1="50" x2="50" y2="8" stroke="url(#bg)" stroke-width="2.5" opacity="0.7"/></g><line x1="40" y1="50" x2="60" y2="50" stroke="var(--neon)" stroke-width="1" opacity="0.7"/><line x1="50" y1="40" x2="50" y2="60" stroke="var(--neon)" stroke-width="1" opacity="0.7"/><circle class="scan-dot" cx="50" cy="50" r="4" fill="var(--neon)" opacity="0.9"/><circle cx="50" cy="50" r="8" stroke="var(--neon)" stroke-width="0.7" fill="none" opacity="0.4"/><circle cx="50" cy="50" r="20" stroke="rgba(0,255,170,0.1)" stroke-width="0.5" fill="none" stroke-dasharray="2 4"/><text x="50" y="72" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="6" fill="var(--neon)" opacity="0.7" letter-spacing="3">SCAN</text><defs><linearGradient id="ng" x1="0" y1="0" x2="100" y2="100"><stop offset="0%" stop-color="#00ffaa"/><stop offset="100%" stop-color="#00e5ff"/></linearGradient><linearGradient id="bg" x1="50" y1="50" x2="50" y2="8" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#00ffaa" stop-opacity="0.8"/><stop offset="100%" stop-color="#00ffaa" stop-opacity="0"/></linearGradient></defs></svg>
+        </div>
+        <div class="empty-title">Awaiting Analysis</div>
+      </div>
+      <div class="result-panel" id="result-panel">
+        <div class="result-hero"><div class="conf-circle"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42"/><circle class="glow" cx="50" cy="50" r="42" id="conf-glow"/><circle class="fill" cx="50" cy="50" r="42" id="conf-arc"/></svg><div class="conf-center"><div class="conf-percent" id="conf-percent">0%</div><div class="conf-level" id="conf-level">—</div></div></div><div class="hero-info"><div class="hero-class-row"><span class="hero-check" id="hero-check">✓</span><span class="hero-class" id="pred-class">—</span></div><span class="hero-badge" id="badge">—</span><div class="hero-suggestion" id="sug-text">—</div></div></div>
+        <div class="cards-row"><div class="info-card"><div class="card-title"><span class="icon">📊</span> En İyi Tahminler</div><div class="t3-list" id="t3-list"></div></div><div class="info-card"><div class="card-title"><span class="icon">✨</span> AI Analizi</div><div class="ai-reasons" id="ai-reasons"></div></div></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: AI LIVE FEED -->
+    <div class="ai-feed">
+      <div class="feed-header"><span class="feed-dot"></span><span class="feed-label">AI Live Feed</span></div>
+      <div style="margin:30px 0 25px;padding:0 6px"><img src="/static/logorecycai.jpg" alt="RecycAI" class="animated-banner" style="width:100%;height:170px;object-fit:cover;display:block;border-radius:14px;border:1px solid rgba(0,255,170,0.12);box-shadow:0 6px 30px rgba(0,0,0,0.4),0 0 25px rgba(0,255,170,0.08)"></div>
+      <div class="feed-container">
+        <div class="feed-active" id="feed-active"></div>
+        <div class="feed-history" id="feed-history"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="agent-fab" id="agent-fab"><svg width="34" height="34" viewBox="0 0 40 40" fill="none"><rect x="8" y="12" width="24" height="18" rx="5" stroke="var(--neon)" stroke-width="1.5" fill="rgba(0,255,170,0.06)"/><rect x="12" y="17" width="5" height="4" rx="1.5" fill="var(--cyan)" opacity="0.8"/><rect x="23" y="17" width="5" height="4" rx="1.5" fill="var(--cyan)" opacity="0.8"/><path d="M16 25h8" stroke="var(--neon)" stroke-width="1.2" stroke-linecap="round" opacity="0.6"/><line x1="20" y1="6" x2="20" y2="12" stroke="var(--neon)" stroke-width="1" opacity="0.4"/><circle cx="20" cy="5" r="2" fill="var(--neon)" opacity="0.7"/><path d="M5 20h3M32 20h3" stroke="var(--cyan)" stroke-width="1" stroke-linecap="round" opacity="0.4"/><rect x="14" y="30" width="12" height="3" rx="1.5" stroke="var(--neon)" stroke-width="0.8" fill="rgba(0,255,170,0.04)" opacity="0.5"/></svg></div>
+<div class="agent-panel" id="agent-panel">
+  <div class="agent-header"><div class="agent-avatar"><svg width="22" height="22" viewBox="0 0 40 40" fill="none"><rect x="8" y="12" width="24" height="18" rx="5" stroke="var(--neon)" stroke-width="1.5" fill="rgba(0,255,170,0.06)"/><rect x="12" y="17" width="5" height="4" rx="1.5" fill="var(--cyan)" opacity="0.8"/><rect x="23" y="17" width="5" height="4" rx="1.5" fill="var(--cyan)" opacity="0.8"/><path d="M16 25h8" stroke="var(--neon)" stroke-width="1.2" stroke-linecap="round" opacity="0.6"/><line x1="20" y1="6" x2="20" y2="12" stroke="var(--neon)" stroke-width="1" opacity="0.4"/><circle cx="20" cy="5" r="2" fill="var(--neon)" opacity="0.7"/></svg></div><div class="agent-info"><div class="agent-name">RecycAI Agent</div><div class="agent-desc">Atık & geri dönüşüm asistanı</div></div></div>
+  <div class="chat-body" id="chat-body"><div class="msg msg-bot">Merhaba! 👋 Atık sınıflandırma hakkında sorular sorun.</div></div>
+  <div class="chat-suggestions" id="chat-suggestions"><button class="sug-chip" data-q="Plastiği nasıl geri dönüştürebilirim?">Plastik geri dönüşümü</button><button class="sug-chip" data-q="Hangi atıklar geri dönüştürülemez?">Dönüştürülemeyen atıklar</button><button class="sug-chip" data-q="Geri dönüşümün çevresel etkisi nedir?">Çevresel etki</button></div>
+  <div class="chat-input-area"><input class="chat-input" id="chat-input" placeholder="Bir soru sorun..." autocomplete="off"/><button class="send-btn" id="send-btn">➤</button></div>
+</div>
+
+<div class="cam-modal" id="cam-modal"><div class="cam-box"><video id="cam-video" autoplay playsinline></video><canvas id="cam-canvas"></canvas><div class="cam-scan-overlay"></div><div class="cam-actions"><button class="cam-capture" id="cam-snap">📸 Capture</button><button class="cam-cancel" id="cam-close">Cancel</button></div></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const dropZone=$('upload-hub'),fileInput=$('file-input'),previewZone=$('preview-zone'),previewImg=$('preview-img'),previewFrame=$('preview-frame');
+const changeBtn=$('change-btn'),classifyBtn=$('classify-btn'),loadingZone=$('loading-zone'),ldLabel=$('ld-label'),errorBar=$('error-bar');
+const emptyState=$('empty-state'),resultPanel=$('result-panel'),predClass=$('pred-class'),badge=$('badge'),heroCheck=$('hero-check');
+const confPercent=$('conf-percent'),confLevel=$('conf-level'),confArc=$('conf-arc'),confGlow=$('conf-glow');
+const t3List=$('t3-list'),aiReasons=$('ai-reasons'),sugText=$('sug-text');
+const cameraBtn=$('camera-btn'),camModal=$('cam-modal'),camVideo=$('cam-video'),camCanvas=$('cam-canvas'),camSnap=$('cam-snap'),camClose=$('cam-close');
+const agentFab=$('agent-fab'),agentPanel=$('agent-panel');
+const chatBody=$('chat-body'),chatInput=$('chat-input'),sendBtn=$('send-btn'),chatSuggestions=$('chat-suggestions');
+let selectedFile=null,camStream=null,lastResult=null;
+const CAT_COLORS={plastic:'#00e5ff',glass:'#60a5fa',paper:'#00ffaa',cardboard:'#a78bfa',metal:'#fbbf24',trash:'#f87171',battery:'#eab308',biological:'#4ade80'};
+
+/* ═══ AI FEED — typewriter, one line at a time, big and glowing ═══ */
+const feedMsgs=[
+  "AI atık sınıflandırma sistemi aktif...",
+  "Görsel yükle, yapay zeka analiz etsin",
+  "8 kategori: karton, cam, metal, kağıt, plastik, atık, pil, biyolojik atık",
+  "EfficientNet sinir ağı ile yüksek doğruluk",
+  "Anlık analiz ve geri dönüşüm önerileri",
+  "1 ton kağıt geri dönüşümü = 17 ağaç kurtarır",
+  "Alüminyum geri dönüşümü %95 enerji tasarrufu sağlar",
+  "Cam sonsuz kez geri dönüştürülebilir",
+  "RecycAI Agent ile sohbet başlatın",
+  "Doğru geri dönüşüm dünyayı korur",
+];
+let feedIdx=0;
+const feedActive=$('feed-active');
+const feedHistory=$('feed-history');
+
+function typewriteFeed(){
+  const text=feedMsgs[feedIdx];
+  feedActive.innerHTML='';
+  let i=0;
+  const cursor=document.createElement('span');
+  cursor.className='cursor';
+
+  function type(){
+    if(i<text.length){
+      // Insert character before cursor
+      feedActive.insertBefore(document.createTextNode(text[i]),cursor);
+      i++;
+      setTimeout(type,45+Math.random()*30);
+    } else {
+      // Done typing — wait, then fade out and move to history
+      setTimeout(()=>{
+        // Add to history
+        const past=document.createElement('div');
+        past.className='feed-past';
+        past.textContent=text;
+        feedHistory.insertBefore(past,feedHistory.firstChild);
+        // Keep only last 5
+        while(feedHistory.children.length>5)feedHistory.removeChild(feedHistory.lastChild);
+        // Next
+        feedIdx=(feedIdx+1)%feedMsgs.length;
+        typewriteFeed();
+      },2500);
+    }
+  }
+  feedActive.appendChild(cursor);
+  type();
+}
+typewriteFeed();
+
+/* Loading */
+const ldMsgs=['🧠 Neural network processing','♻️ Detecting material','🔬 Analyzing texture','📊 Computing confidence','🤖 Classifying'];
+let ldInt=null;
+function startLd(){let i=0;ldLabel.innerHTML=ldMsgs[0]+'<span class="dots"></span>';ldInt=setInterval(()=>{i=(i+1)%ldMsgs.length;ldLabel.innerHTML=ldMsgs[i]+'<span class="dots"></span>'},1600)}
+function stopLd(){clearInterval(ldInt);ldInt=null}
+const explanations={cardboard:['Kahverengi lifli doku tespit edildi','Dikdörtgen düz şekil tanımlandı','Kağıt bazlı malzeme tanındı'],glass:['Saydam/yansıtıcı yüzey bulundu','Şişe/kap şekli tespit edildi','Pürüzsüz parlak malzeme tanındı'],metal:['Metalik parlaklık tespit edildi','Silindirik şekil tanımlandı','Yoğun opak malzeme tanındı'],paper:['İnce düz yüzey tespit edildi','Hafif lifli doku bulundu','Kağıt benzeri desen tanındı'],plastic:['Pürüzsüz sentetik yüzey bulundu','Yarı saydam malzeme tespit edildi','Plastik kap şekli tanımlandı'],trash:['Karışık kompozisyon tespit edildi','Geri dönüştürülebilir desen bulunamadı','Standart dışı şekil tanımlandı'],battery:['Silindirik/dikdörtgen kompakt şekil tespit edildi','Metalik terminal uçları tanımlandı','Elektrikli bileşen deseni tanındı'],biological:['Organik doku/yapı tespit edildi','Doğal renk ve form tanımlandı','Biyolojik çürüme deseni tanındı']};
+function getExplanations(c){return explanations[c]||['Material analyzed','Shape detected','Texture processed']}
+
+/* File */
+dropZone.addEventListener('click',()=>fileInput.click());
+document.getElementById('browse-trigger')?.addEventListener('click',(e)=>{e.stopPropagation();fileInput.click()});
+dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('drag-over')});
+dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remove('drag-over');if(e.dataTransfer.files.length)handleFile(e.dataTransfer.files[0])});
+fileInput.addEventListener('change',()=>{if(fileInput.files.length)handleFile(fileInput.files[0])});
+changeBtn.addEventListener('click',resetUI);classifyBtn.addEventListener('click',classify);
+$('paste-btn').addEventListener('click',async()=>{try{const items=await navigator.clipboard.read();for(const item of items)for(const type of item.types)if(type.startsWith('image/')){const blob=await item.getType(type);handleFile(new File([blob],'pasted.png',{type}));return}showErr('No image in clipboard.')}catch(e){showErr('Clipboard access denied.')}});
+document.addEventListener('paste',e=>{if(e.target===chatInput)return;const items=e.clipboardData?.items;if(!items)return;for(const item of items)if(item.type.startsWith('image/')){handleFile(item.getAsFile());break}});
+function handleFile(file){
+  if(!file||!file.type.startsWith('image/')){showErr('Invalid image.');return}
+  selectedFile=file;const r=new FileReader();
+  r.onload=e=>{previewImg.src=e.target.result;dropZone.style.display='none';document.querySelector('.sb-actions').style.display='none';previewZone.classList.add('visible');classifyBtn.classList.add('visible');classifyBtn.disabled=false;hideErr();resultPanel.classList.remove('visible');emptyState.classList.remove('hidden');loadingZone.classList.remove('visible');previewFrame.classList.remove('scanning')};
+  r.readAsDataURL(file);
+}
+
+/* Webcam */
+cameraBtn.addEventListener('click',async()=>{
+  try{
+    if(camStream){
+      camStream.getTracks().forEach(t=>t.stop());
+      camStream=null;
+    }
+
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:'environment'}
+    });
+
+    camVideo.srcObject = camStream;
+    await camVideo.play();
+    camModal.classList.add('open');
+
+  }catch(e){
+    console.error(e);
+    showErr('Camera unavailable.');
+  }
+});
+camClose.addEventListener('click',closeCamera);
+camSnap.addEventListener('click',()=>{const w=camVideo.videoWidth,h=camVideo.videoHeight;camCanvas.width=w;camCanvas.height=h;camCanvas.getContext('2d').drawImage(camVideo,0,0,w,h);camCanvas.toBlob(blob=>{if(blob)handleFile(new File([blob],'camera.jpg',{type:'image/jpeg'}));closeCamera()},'image/jpeg',0.9)});
+function closeCamera(){
+  camModal.classList.remove('open');
+
+  if(camStream){
+    camStream.getTracks().forEach(t=>t.stop());
+    camStream = null;
+  }
+
+  camVideo.srcObject = null;
+  camVideo.load();
+}
+window.addEventListener('beforeunload', ()=>{
+  if(camStream){
+    camStream.getTracks().forEach(t=>t.stop());
+  }
+});
+
+/* Classify */
+async function classify(){
+  if(!selectedFile)return;classifyBtn.disabled=true;classifyBtn.textContent='⏳ Analyzing…';hideErr();
+  resultPanel.classList.remove('visible');emptyState.classList.remove('hidden');loadingZone.classList.add('visible');previewFrame.classList.add('scanning');startLd();
+  const fd=new FormData();fd.append('file',selectedFile);
+  try{const res=await fetch('/predict',{method:'POST',body:fd});const data=await res.json();stopLd();loadingZone.classList.remove('visible');previewFrame.classList.remove('scanning');
+    if(!res.ok){showErr(data.error||'Error');resetBtn();return}lastResult=data;renderResult(data);
+    addBotMsg(`✅ Sınıflandırma: **${data.predicted_class}** (%${data.confidence}).`);updateSuggestions(data.predicted_class);
+  }catch(e){stopLd();loadingZone.classList.remove('visible');previewFrame.classList.remove('scanning');showErr('Server connection failed.')}resetBtn();
+}
+
+function renderResult(data){
+  const cls=data.predicted_class,c=data.confidence,catColor=CAT_COLORS[cls]||'#00ffaa';
+  predClass.textContent=cls;predClass.style.color=catColor;
+  badge.textContent=data.recyclable;badge.className='hero-badge';
+  if(data.recyclable==='YES')badge.classList.add('b-yes');else if(data.recyclable==='NO')badge.classList.add('b-no');else badge.classList.add('b-unk');
+  heroCheck.style.background=catColor;sugText.textContent=data.suggestion;
+  const circ=2*Math.PI*42,off=circ-(c/100)*circ;
+  confArc.style.strokeDasharray=circ;confArc.style.strokeDashoffset=circ;confGlow.style.strokeDasharray=circ;confGlow.style.strokeDashoffset=circ;
+  let sc=c>=70?'#00ffaa':c>=40?'#fbbf24':'#f87171';
+  confArc.style.stroke=sc;confGlow.style.stroke=sc;confPercent.textContent='0%';confLevel.textContent='—';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{confArc.style.strokeDashoffset=off;confGlow.style.strokeDashoffset=off;
+    let cur=0;const step=Math.max(1,Math.round(c/40));const timer=setInterval(()=>{cur=Math.min(cur+step,c);confPercent.textContent=cur+'%';if(cur>=c)clearInterval(timer)},25);
+    confLevel.textContent=c>=70?'HIGH':c>=40?'MED':'LOW';confLevel.style.color=sc}));
+  t3List.innerHTML='';const preds=data.top_predictions||[{class:cls,confidence:c}];
+  preds.forEach((p,i)=>{const d=document.createElement('div');d.className='t3-item';d.innerHTML=`<span class="t3-rank">${i+1}</span><span class="t3-name">${p.class}</span><span class="t3-bar-w"><span class="t3-bar-f" id="tb${i}"></span></span><span class="t3-pct">${p.confidence}%</span>`;t3List.appendChild(d)});
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{preds.forEach((p,i)=>{const b=document.getElementById('tb'+i);if(b)b.style.width=p.confidence+'%'})}));
+  aiReasons.innerHTML='';getExplanations(cls).forEach(r=>{const d=document.createElement('div');d.className='ai-reason';d.innerHTML=`<span class="check">✔</span> ${r}`;aiReasons.appendChild(d)});
+  emptyState.classList.add('hidden');resultPanel.classList.add('visible');
+}
+
+function resetBtn(){classifyBtn.disabled=false;classifyBtn.textContent='⚡ Classify Waste'}
+function resetUI(){selectedFile=null;fileInput.value='';previewZone.classList.remove('visible');classifyBtn.classList.remove('visible');classifyBtn.disabled=true;resultPanel.classList.remove('visible');emptyState.classList.remove('hidden');loadingZone.classList.remove('visible');previewFrame.classList.remove('scanning');dropZone.style.display='';document.querySelector('.sb-actions').style.display='';hideErr();stopLd()}
+function showErr(m){errorBar.textContent=m;errorBar.classList.add('visible')}
+function hideErr(){errorBar.classList.remove('visible')}
+
+/* Agent */
+agentFab.addEventListener('click',()=>{const o=agentPanel.classList.toggle('open');agentFab.classList.toggle('open');if(o)chatInput.focus()});
+const KB={
+  cardboard:{
+    info:"Karton, ağaç hamuru liflerinden üretilen geri dönüştürülebilir bir ambalaj malzemesidir. Oluklu karton (kutu) ve düz karton (karton bardak gibi) olmak üzere iki ana türü vardır. Geri dönüşüm tesislerinde suyla karıştırılarak lif haline getirilir ve yeniden kağıt/karton üretiminde kullanılır. Türkiye'de karton geri dönüşüm oranı yaklaşık %75'tir.",
+    tips:"1) Kartonları düzleştirip hacmini azaltın. 2) Yağlı veya ıslak kartonları (pizza kutusu gibi) geri dönüşüme koymayın — bunlar kompost edilebilir. 3) Bant ve etiketleri çıkarmanıza gerek yok, tesis bunu ayırır. 4) Karton bardakların iç yüzeyi plastik kaplıysa ayrı toplanmalıdır. 5) Kartonları mavi geri dönüşüm kutusuna koyun.",
+    impact:"1 ton karton geri dönüştürmek 9 yetişkin ağacı, 7.000 galon suyu ve 4.000 kWh elektriği kurtarır. Ayrıca sera gazı emisyonlarını %60 azaltır. Her yıl dünyada 400 milyon ton karton üretiliyor — doğru geri dönüşüm kritik.",
+    fun:"Bir karton kutu ortalama 5-7 kez geri dönüştürülebilir. Bundan sonra lifler çok kısa hale gelir ve kompost yapılabilir."
+  },
+  glass:{
+    info:"Cam, kum (silika), soda ve kireçtaşından üretilen %100 geri dönüştürülebilir bir malzemedir. En önemli özelliği: kalite kaybı olmadan sonsuz kez yeniden işlenebilir. Cam şişe geri dönüşümü, yeni cam üretmeye göre çok daha az enerji harcar. Renklere göre 3 türe ayrılır: şeffaf, yeşil ve kahverengi.",
+    tips:"1) Cam şişe ve kavanozları durulayın. 2) Kapak ve halkaları çıkarın (metal veya plastik oldukları için ayrı gider). 3) Cam bardaklar, aynalar ve pencere camları FARKLI kompozisyondadır — bunları cam geri dönüşüm kutusuna koymayın. 4) Kırık cam dikkatli paketlenmelidir. 5) Renklere göre ayırmak verimliliği artırır.",
+    impact:"Cam geri dönüşümü ham maddeden üretmeye göre %30 daha az enerji ve %50 daha az su tüketir. 1 ton cam geri dönüştürmek 1.2 ton hammadde ve 670 kg CO2 tasarrufu sağlar. Bir cam şişe doğada 4.000 yılda çözünür.",
+    fun:"Antik Roma'da cam geri dönüşümü yapılıyordu! Cam, dünyada en çok geri dönüştürülen malzemelerden biridir."
+  },
+  metal:{
+    info:"Metaller iki ana gruba ayrılır: demir içeren (çelik, demir) ve demir içermeyen (alüminyum, bakır, pirinç). Her iki grup da sonsuz kez geri dönüştürülebilir. Alüminyum kutular en yaygın geri dönüştürülen metal ürünlerdir. Türkiye'de metal geri dönüşüm sektörü yıllık milyarlarca TL'lik ekonomik değer üretir.",
+    tips:"1) Konserve kutularını durulayın, etiketleri bırakabilirsiniz. 2) Alüminyum folyoyu temizleyin ve topak yapın (küçük parçalar kaybolabilir). 3) Sprey kutularını boşaltın, delinmeyin. 4) Tencere, tava gibi büyük metal eşyaları belediye geri dönüşüm noktalarına götürün. 5) Pil ve elektronik atıklar FARKLI toplanır — metal kutusuna koymayın.",
+    impact:"Alüminyum geri dönüşümü, boksit madeninden üretmeye göre %95 enerji tasarrufu sağlar. Bir alüminyum kutu 60 gün içinde geri dönüştürülüp yeniden raflara çıkabilir. Çelik geri dönüşümü %74 enerji tasarrufu sağlar.",
+    fun:"Dünyada üretilen alüminyumun %75'i hâlâ kullanımda! Bir alüminyum kutuyu geri dönüştürmek, bir TV'yi 3 saat çalıştıracak enerji tasarrufu sağlar."
+  },
+  paper:{
+    info:"Kağıt, ağaç liflerinden (selüloz) üretilir ve 5-7 kez geri dönüştürülebilir. Her geri dönüşüm döngüsünde lifler biraz daha kısalır. Gazete kağıdı, ofis kağıdı, dergi ve kitaplar geri dönüştürülebilir. Ancak plastik kaplamalı, mumlu veya metalik kağıtlar geri dönüştürülemez.",
+    tips:"1) Kağıtları kuru ve temiz tutun — ıslak kağıt geri dönüştürülemez. 2) Karbon kağıdı, termal fiş kağıdı (market fişleri) ve fotoğraf kağıdı geri dönüşüme uygun DEĞİLDİR. 3) Zımba teli ve ataçları bırakabilirsiniz. 4) Kağıtları katlamak yerine düz bırakın. 5) Gizli belgelerinizi kağıt öğütücüden geçirdikten sonra bile geri dönüşüme verebilirsiniz.",
+    impact:"1 ton kağıt geri dönüştürmek 17 yetişkin ağacı, 26.500 litre suyu, 3 metreküp çöp alanını ve 4.100 kWh elektriği kurtarır. Kağıt üretimi dünya ormansızlaşmasının %14'ünden sorumludur.",
+    fun:"Her Türk vatandaşı yılda ortalama 56 kg kağıt tüketiyor. Bir ağaç yaklaşık 8.333 A4 kağıt üretir."
+  },
+  plastic:{
+    info:"Plastikler 1-7 arası numaralandırılır. PET (1 numaralı — su şişeleri) ve HDPE (2 numaralı — süt şişeleri) en kolay ve en çok geri dönüştürülen türlerdir. PP (5 — yoğurt kapları) da geri dönüştürülebilir. Ancak PS (6 — strafor) ve karışık plastikler (7) genellikle geri dönüştürülemez. Dünyada üretilen plastiğin sadece %9'u geri dönüştürülüyor.",
+    tips:"1) Plastik ambalajın altındaki üçgen numarasını kontrol edin. 2) Şişeleri sıkıştırın, kapağı takın (kapaklar ayrı toplanıyordu ama artık birlikte geri dönüşebilir). 3) Plastik poşetler normal geri dönüşüm kutusuna KONMAZ — süpermarket toplama noktalarına götürün. 4) Kirli plastik ambalajları durulayın. 5) Siyah plastikler çoğu tesiste ayrılamaz, onları genel atığa atın.",
+    impact:"Plastik geri dönüşümü hammaddeden üretmeye göre %80 daha az enerji harcar. 1 ton plastik geri dönüştürmek 16.3 varil petrol tasarrufu sağlar. Her yıl 8 milyon ton plastik okyanuslara ulaşıyor — bu dakikada bir çöp kamyonu dolusu demek.",
+    fun:"Bir PET şişeyi geri dönüştürmek, 100W'lık bir ampulü 4 saat yakacak enerji tasarrufu sağlar. Geri dönüştürülmüş plastikten polar mont, halı ve park bankı yapılabilir."
+  },
+  trash:{
+    info:"Genel atık (residual waste), geri dönüştürülemeyen karışık malzemelerden oluşur. Bunlar düzenli depolama alanlarına (çöplük) gönderilir veya enerji geri kazanım tesislerinde yakılır. Islak mendil, bebek bezi, sigara izmariti, kullanılmış kedi kumu, kirli gıda ambalajları bu kategoriye girer.",
+    tips:"1) Mümkün olan her şeyi ayrıştırın — genel atık son çare olmalı. 2) Organik atıkları (yemek artıkları, meyve kabukları) kompost yapın veya organik atık kutusuna koyun. 3) Pil, ilaç, elektronik atık ve yağları ASLA genel çöpe atmayın — özel toplama noktalarına götürün. 4) Atık yağları pet şişeye koyup belediye toplama noktasına verin. 5) Tekstil atıklarını (eski kıyafetler) belediyelerin tekstil kutularına bırakın.",
+    impact:"Doğru atık ayrıştırma, depolama alanlarına giden atık miktarını %50-70 azaltabilir. Türkiye'de kişi başı günlük atık miktarı 1.1 kg'dır — yılda 32 milyon ton belediye atığı üretilir. Sıfır atık hedefi ile 2030'a kadar geri dönüşüm oranını %35'e çıkarmak amaçlanıyor.",
+    fun:"Bir plastik poşetin doğada çözünmesi 500 yıl, bir cam şişenin 4.000 yıl, bir alüminyum kutunun 200 yıl sürer. En iyi atık, hiç üretilmeyen atıktır!"
+  },
+  battery:{
+    info:"Piller tehlikeli atık kategorisindedir. İçlerinde kurşun, kadmiyum, cıva ve lityum gibi ağır metaller bulunur. Alkalin piller, şarj edilebilir piller (Li-ion, NiMH, NiCd), düğme piller ve araç aküleri bu kategoriye girer. Çöpe atılan piller toprak ve su kaynaklarını ciddi şekilde kirletir.",
+    tips:"1) Pilleri ASLA çöpe atmayın — belediye pil toplama kutularına bırakın. 2) Şarj edilebilir pil kullanarak atık miktarını azaltın. 3) Şişmiş veya hasarlı lityum pilleri kuru kuma koyup itfaiyeye bildirin. 4) Düğme pilleri bantlayarak kısa devreyi önleyin. 5) Elektronik marketler ve belediyeler ücretsiz pil toplama hizmeti sunar.",
+    impact:"Tek bir pil 1 metreküp toprağı ve 600.000 litre suyu kirletebilir. Türkiye'de yılda yaklaşık 15.000 ton atık pil üretilir ama geri toplama oranı sadece %5 civarında. AB ülkelerinde bu oran %45'e ulaşmıştır.",
+    fun:"Bir cep telefonu pili 500 kez şarj edilebilir — bu tek kullanımlık 500 alkalin pil yerine geçer! Lityum piller geri dönüştürüldüğünde kobalt, nikel ve lityum gibi değerli metaller geri kazanılır."
+  },
+  biological:{
+    info:"Biyolojik (organik) atıklar yemek artıkları, meyve-sebze kabukları, çay posası, kahve telvesi, yumurta kabuğu, budama atıkları, yapraklar ve çim biçme artıklarını kapsar. Tüm evsel atığın yaklaşık %40-50'si organik atıktır. Düzenli depolama alanlarında metan gazı üreterek sera etkisine katkıda bulunur.",
+    tips:"1) Mutfak atıklarını kompost yapın — bahçe toprağı için mükemmel gübre olur. 2) Belediyenizin organik atık toplama programı varsa kahverengi/yeşil kutuyu kullanın. 3) Et, süt ürünleri ve yağlı gıdaları ev kompostuna koymayın (koku ve zararlı çeker). 4) Solucan kompostu (vermikompost) balkon ve apartman için idealdir. 5) Organik atıkları plastik poşetle KARIŞIK atmayın.",
+    impact:"Organik atıkların kompost edilmesi, depolama alanlarından çıkan metan emisyonlarını %50 azaltır. 1 ton kompost, 1.5 ton CO2 emisyonunu önler. Kompost kullanmak kimyasal gübre ihtiyacını %30 azaltabilir.",
+    fun:"Bir muz kabuğu doğada 2 yılda çözünür ama düzenli depolama alanında oksijensiz ortamda 25+ yıl kalabilir! Dünya genelinde üretilen gıdanın %30'u çöpe gidiyor."
+  }
+};
+const GLOBAL_QA = [
+  {
+    keywords: ["en çok atık","en yaygın atık","doğada en çok"],
+    answer: "🌍 Dünyada en yaygın atık plastiktir..."
+  },
+  {
+    keywords: ["en tehlikeli atık","dünyayı tehdit"],
+    answer: "⚠️ En tehlikeli atık türleri plastik ve e-atıktır..."
+  },
+  {
+    keywords: ["nasıl imha edilir"],
+    answer: "♻️ Atıklar türüne göre imha edilir..."
+  }
+];
+
+function addBotMsg(text){const div=document.createElement('div');div.className='msg msg-bot';chatBody.appendChild(div);chatBody.scrollTop=chatBody.scrollHeight;const html=text.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>');let i=0;const chars=[...html];let inside=false;function type(){if(i>=chars.length)return;if(chars[i]==='<')inside=true;if(inside){let tag='';while(i<chars.length){tag+=chars[i];if(chars[i]==='>'){inside=false;i++;break}i++}div.innerHTML+=tag;requestAnimationFrame(type);return}div.innerHTML+=chars[i];i++;chatBody.scrollTop=chatBody.scrollHeight;setTimeout(type,15+Math.random()*20)}type()}
+function addUserMsg(text){const div=document.createElement('div');div.className='msg msg-user';div.textContent=text;chatBody.appendChild(div);chatBody.scrollTop=chatBody.scrollHeight}
+function showTyping(){const div=document.createElement('div');div.className='msg msg-typing';div.id='typing-ind';div.innerHTML='<div class="typing-dots"><span></span><span></span><span></span></div>';chatBody.appendChild(div);chatBody.scrollTop=chatBody.scrollHeight}
+function hideTyping(){const el=$('typing-ind');if(el)el.remove()}
+function highlightCategory(name){const map={plastic:'plastic',glass:'glass',metal:'metal',paper:'paper',cardboard:'cardboard',trash:'trash',battery:'battery',biological:'biological'};const key=map[name.toLowerCase()];if(!key)return;document.querySelectorAll('.hex-cell').forEach(el=>{el.classList.remove('active-cat')});const active=document.querySelector(`.hex-cell[data-c="${key}"]`);if(active)active.classList.add('active-cat')}
+function updateSuggestions(cls){chatSuggestions.innerHTML='';[{text:`${cls} nedir?`,q:`${cls} bilgi ver`},{text:'Geri dönüşüm ipuçları',q:`${cls} nasıl dönüştürülür?`},{text:'Çevresel etki',q:`${cls} çevresel etkisi?`}].forEach(s=>{const btn=document.createElement('button');btn.className='sug-chip';btn.textContent=s.text;btn.dataset.q=s.q;chatSuggestions.appendChild(btn)})}
+function respond(q){q=q.toLowerCase();const found = GLOBAL_QA.find(item => item.keywords.some(k => q.includes(k))); if(found) return found.answer;let cls=lastResult?.predicted_class;const map={karton:'cardboard',cam:'glass','kağıt':'paper',plastik:'plastic','çöp':'trash','atık':'trash',metal:'metal',pil:'battery',batarya:'battery',akü:'battery',organik:'biological',biyolojik:'biological','yemek artığı':'biological',kompost:'biological'};for(const[t,e]of Object.entries(map))if(q.includes(t)){cls=e;break}for(const c of['cardboard','glass','metal','paper','plastic','trash','battery','biological'])if(q.includes(c)){cls=c;break}const d=cls?KB[cls]:null;
+  if(q.includes('nedir')||q.includes('bilgi')||q.includes('what')||q.includes('açıkla')||q.includes('anlat'))return d?d.info:"Önce bir görsel sınıflandırın veya bir atık türü belirtin (örn: 'plastik nedir?').";
+  if(q.includes('nasıl')||q.includes('dönüştür')||q.includes('how')||q.includes('ipuç')||q.includes('tavsiye')||q.includes('ne yapmalı'))return d?`♻️ **Geri Dönüşüm İpuçları:**\n\n${d.tips}`:"Hangi atık türü için ipucu istiyorsunuz? (karton, cam, metal, kağıt, plastik, genel atık)";
+  if(q.includes('etki')||q.includes('impact')||q.includes('çevre')||q.includes('fayda')||q.includes('neden önemli'))return d?`🌍 **Çevresel Etki:**\n\n${d.impact}`:"Hangi atık türünün çevresel etkisini öğrenmek istiyorsunuz?";
+  if(q.includes('eğlenceli')||q.includes('ilginç')||q.includes('fun')||q.includes('bilgi ver')||q.includes('merak'))return d?`💡 **İlginç Bilgi:**\n\n${d.fun}`:"Bir atık türü hakkında ilginç bilgi ister misiniz?";
+  if(q.includes('sonuç')||q.includes('result')||q.includes('ne çıktı'))return lastResult?`🔍 **Son Sınıflandırma:**\n\n**${lastResult.predicted_class}** — %${lastResult.confidence} güven\nGeri dönüştürülebilir: ${lastResult.recyclable}\n\n${lastResult.suggestion}`:"Henüz bir sınıflandırma yapılmadı. Sol taraftan bir görsel yükleyin.";
+  if(q.includes('merhaba')||q.includes('selam')||q.includes('hello')||q.includes('hey'))return"Merhaba! 🌿 Ben RecycAI asistanınızım. Size atık türleri, geri dönüşüm yöntemleri ve çevresel etkiler hakkında detaylı bilgi verebilirim. Bir atık görseli sınıflandırın veya doğrudan soru sorun!";
+  if(q.includes('teşekkür')||q.includes('sağol')||q.includes('thanks'))return"Rica ederim! 🌱 Dünyamızı korumak için doğru geri dönüşüm çok önemli. Başka sorunuz varsa çekinmeyin!";
+  if(q.includes('ne sora')||q.includes('yardım')||q.includes('help')||q.includes('ne yapabilir'))return"🤖 **Bana şunları sorabilirsiniz:**\n\n• Herhangi bir atık türü hakkında bilgi (örn: 'plastik nedir?')\n• Geri dönüşüm ipuçları (örn: 'cam nasıl dönüştürülür?')\n• Çevresel etki (örn: 'metal geri dönüşümünün faydası?')\n• İlginç bilgiler (örn: 'kağıt hakkında ilginç bilgi')\n• Son sınıflandırma sonucu";
+  if(q.includes('sıfır atık')||q.includes('zero waste'))return"🎯 **Sıfır Atık** felsefesi: Reddet → Azalt → Yeniden Kullan → Geri Dönüştür → Kompost Et. Türkiye'nin 2030 hedefi: belediye atıklarında %35 geri dönüşüm oranı.";
+  if(q.includes('türkiye')||q.includes('istatistik'))return"📊 **Türkiye Atık İstatistikleri:**\n\nKişi başı günlük atık: 1.1 kg\nYıllık toplam: ~32 milyon ton\nGeri dönüşüm oranı: ~%13\n2030 hedefi: %35";
+  if(d)return`**${cls.charAt(0).toUpperCase()+cls.slice(1)}** hakkında:\n\n${d.info}\n\n♻️ ${d.tips}\n\n🌍 ${d.impact}`;
+  return"🤖 Anlamadım ama yardımcı olmak istiyorum! Şunları deneyebilirsiniz:\n• Bir atık türü sorun (plastik, cam, metal, kağıt, karton)\n• 'Nasıl geri dönüştürülür?' deyin\n• 'Çevresel etkisi nedir?' sorun\n• 'Yardım' yazın"}
+async function handleChat(){const text=chatInput.value.trim();if(!text)return;chatInput.value='';addUserMsg(text);showTyping();await new Promise(r=>setTimeout(r,600+Math.random()*500));hideTyping();addBotMsg(respond(text))}
+sendBtn.addEventListener('click',handleChat);chatInput.addEventListener('keydown',e=>{if(e.key==='Enter')handleChat()});
+chatSuggestions.addEventListener('click',e=>{const chip=e.target.closest('.sug-chip');if(chip){chatInput.value=chip.dataset.q;handleChat()}});
+/* Click waste card → open agent and ask */
+function askAgent(q){agentPanel.classList.add('open');agentFab.classList.add('open');chatInput.value=q;handleChat()}
+
+/* Particles */
+(function(){const c=document.getElementById('particles');if(!c)return;const ctx=c.getContext('2d');let W,H;function resize(){W=c.width=window.innerWidth;H=c.height=window.innerHeight}resize();window.addEventListener('resize',resize);const N=35,pts=[];for(let i=0;i<N;i++)pts.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.3+0.3,dx:(Math.random()-0.5)*0.18,dy:(Math.random()-0.5)*0.12-0.06,o:Math.random()*0.18+0.03,color:Math.random()>0.5?'0,255,170':'0,229,255'});
+function draw(){ctx.clearRect(0,0,W,H);for(const p of pts){ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle=`rgba(${p.color},${p.o})`;ctx.shadowBlur=4;ctx.shadowColor=`rgba(${p.color},${p.o*0.3})`;ctx.fill();p.x+=p.dx;p.y+=p.dy;if(p.x<-10)p.x=W+10;if(p.x>W+10)p.x=-10;if(p.y<-10)p.y=H+10;if(p.y>H+10)p.y=-10}ctx.shadowBlur=0;requestAnimationFrame(draw)}draw()})();
+
+/* ═══ BG SLIDESHOW — scan reveal ═══ */
+const slides = document.querySelectorAll('.bg-slide');
+const scanLine = document.getElementById('scan-reveal-line');
+let current = 0;
+
+function nextSlide(){
+  const prev = current;
+  current = (current + 1) % slides.length;
+
+  // Start scan line sweep
+  scanLine.classList.remove('active');
+  void scanLine.offsetWidth; // reflow
+  scanLine.classList.add('active');
+
+  // Scan-in new slide (from bottom to top)
+  slides[current].classList.remove('scan-out');
+  slides[current].classList.add('scan-in');
+
+  // After scan completes, clean up old slide
+  setTimeout(() => {
+    slides[prev].classList.remove('active','scan-in');
+    slides[prev].classList.add('scan-out');
+    slides[current].classList.add('active');
+    slides[current].classList.remove('scan-in');
+  }, 1800);
+
+  // Clean scan-out after it finishes
+  setTimeout(() => {
+    slides[prev].classList.remove('scan-out');
+    scanLine.classList.remove('active');
+  }, 2400);
+}
+
+setInterval(nextSlide, 5000);
+
+const categories = [
+  "Plastic",
+  "Glass",
+  "Metal",
+  "Paper",
+  "Cardboard",
+  "Trash",
+  "Battery",
+  "Biological"
+];
+
+const typingEl = document.getElementById("category-typing");
+
+let catIndex = 0;
+let charIndex = 0;
+let deleting = false;
+
+function typeCategories(){
+  if(!typingEl) return;
+
+  const word = categories[catIndex];
+
+  if(!deleting){
+    typingEl.innerHTML = word.substring(0, charIndex) + '<span class="cursor"></span>';
+    charIndex++;
+  } else {
+    typingEl.innerHTML = word.substring(0, charIndex) + '<span class="cursor"></span>';
+    charIndex--;
+  }
+
+  let speed = deleting ? 60 : 120; // ⬅️ yavaşlattık
+
+  if(!deleting && charIndex > word.length){
+    deleting = true;
+    speed = 1200; // ⬅️ bekleme süresi
+  }
+  else if(deleting && charIndex < 0){
+    deleting = false;
+    catIndex = (catIndex + 1) % categories.length;
+    highlightCategory(categories[catIndex]);
+    speed = 400;
+  }
+
+  setTimeout(typeCategories, speed);
+}
+
+typeCategories();
+</script>
+</body>
+</html>
