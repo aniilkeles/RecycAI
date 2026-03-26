@@ -19,8 +19,8 @@ from fastapi.staticfiles import StaticFiles
 # ── Paths ────────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent.parent
 MODEL_PATH = BASE_DIR / "backend" / "recycling_model__1_.pth"
-CLASS_NAMES_PATH = BASE_DIR / "backend" / "class_names.json"
-CONFIG_PATH = BASE_DIR / "backend" / "config.json"
+CLASS_NAMES_PATH = BASE_DIR / "class_names.json"
+CONFIG_PATH = BASE_DIR / "config.json"
 FRONTEND_DIR = BASE_DIR / "frontend"
 
 # ── Load config ──────────────────────────────────────────────────────────────
