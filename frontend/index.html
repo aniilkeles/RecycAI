@@ -527,6 +527,65 @@ canvas#particles{position:fixed;inset:0;z-index:3;pointer-events:none}
   0%,100%{ transform: translateY(0); }
   50%{ transform: translateY(-6px); }
 }
+.holo-wrap{
+  position:relative;
+  overflow:hidden;
+}
+
+.holo-scan{
+  position:absolute;
+  left:0;
+  right:0;
+  height:3px;
+  background:linear-gradient(90deg,transparent,#00ffaa,#00e5ff,#00ffaa,transparent);
+  box-shadow:0 0 10px #00ffaa;
+  animation:scanMove 3s linear infinite;
+}
+
+@keyframes scanMove{
+  0%{top:-5%;}
+  100%{top:105%;}
+}
+.holo-wrap img{
+  width:100%;
+  height:170px;
+  object-fit:cover;
+  border-radius:14px;
+  border:1px solid rgba(0,255,170,0.12);
+  box-shadow:0 6px 30px rgba(0,0,0,0.4),0 0 25px rgba(0,255,170,0.08);
+}
+
+
+.center-typewriter{
+  position:fixed;
+  top:18%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  width:45%;
+  text-align:center;
+  font-family:'JetBrains Mono', monospace;
+  font-size:18px;
+  font-weight:600;
+  color:#c8faff;
+  text-shadow:
+       0 0 6px rgba(167,243,255,0.9),
+       0 0 18px rgba(0,255,170,0.4),
+       0 0 35px rgba(0,255,170,0.2);
+  letter-spacing:1px;
+  pointer-events:none;
+  z-index:5;
+  min-height:60px;
+  display:flex;align-items:center;justify-content:center;
+}
+.center-typewriter .tw-cursor{
+  display:inline-block;width:2px;height:1.1em;
+  background:#c8faff;margin-left:3px;
+  box-shadow:0 0 8px rgba(0,255,170,0.6);
+  animation:twBlink 0.7s step-end infinite;
+  vertical-align:middle;
+}
+@keyframes twBlink{50%{opacity:0}}
+
 </style>
 </head>
 <body>
@@ -537,6 +596,7 @@ canvas#particles{position:fixed;inset:0;z-index:3;pointer-events:none}
 </div>
 <div class="scan-reveal-line" id="scan-reveal-line"></div>
 <div class="bg-overlay"></div>
+<div class="center-typewriter" id="center-typewriter"></div>
 <div class="bg-grid"></div>
 <div class="bg-scan"></div>
 <canvas id="particles"></canvas>
@@ -645,7 +705,7 @@ canvas#particles{position:fixed;inset:0;z-index:3;pointer-events:none}
     <!-- RIGHT: AI LIVE FEED -->
     <div class="ai-feed">
       <div class="feed-header"><span class="feed-dot"></span><span class="feed-label">AI Live Feed</span></div>
-      <div style="margin:30px 0 25px;padding:0 6px"><img src="/static/logorecycai.jpg" alt="RecycAI" class="animated-banner" style="width:100%;height:170px;object-fit:cover;display:block;border-radius:14px;border:1px solid rgba(0,255,170,0.12);box-shadow:0 6px 30px rgba(0,0,0,0.4),0 0 25px rgba(0,255,170,0.08)"></div>
+      <div style="margin:30px 0 25px;padding:0 6px"><div class="holo-wrap"><img src="/static/logorecycai.jpg" class="animated-banner"><div class="holo-scan"></div><div class="holo-glow"></div></div></div>
       <div class="feed-container">
         <div class="feed-active" id="feed-active"></div>
         <div class="feed-history" id="feed-history"></div>
@@ -1007,6 +1067,61 @@ function typeCategories(){
 }
 
 typeCategories();
+const centerMessages = [
+  "Dünya her gün bilinçsiz atık kullanımı nedeniyle zarar görüyor...",
+  "Denizlerimizdeki canlılar plastik atıklar yüzünden yok oluyor...",
+  "Geri dönüşüm yapılmadığında doğaya verilen zarar katlanarak artıyor...",
+  "Her atık doğru şekilde ayrıştırıldığında gelecek korunabilir..."
+];
+
+let msgIdx = 0;
+const twEl = document.getElementById('center-typewriter');
+
+function typewriteCenter(){
+  const text = centerMessages[msgIdx];
+  twEl.innerHTML = '';
+  const cursor = document.createElement('span');
+  cursor.className = 'tw-cursor';
+  twEl.appendChild(cursor);
+  
+  let ci = 0;
+  
+  // Type forward
+  function typeChar(){
+    if(ci < text.length){
+      twEl.insertBefore(document.createTextNode(text[ci]), cursor);
+      ci++;
+      setTimeout(typeChar, 50 + Math.random() * 30);
+    } else {
+      // Wait, then delete
+      setTimeout(deleteChar, 2500);
+    }
+  }
+  
+  // Delete backward
+  function deleteChar(){
+    const nodes = twEl.childNodes;
+    // Find last text node before cursor
+    if(nodes.length > 1){
+      const lastText = nodes[nodes.length - 2];
+      if(lastText.nodeType === 3 && lastText.textContent.length > 0){
+        lastText.textContent = lastText.textContent.slice(0, -1);
+        if(lastText.textContent.length === 0) lastText.remove();
+      } else {
+        lastText.remove();
+      }
+      setTimeout(deleteChar, 25);
+    } else {
+      // All deleted, next message
+      msgIdx = (msgIdx + 1) % centerMessages.length;
+      setTimeout(typewriteCenter, 400);
+    }
+  }
+  
+  typeChar();
+}
+
+typewriteCenter();
 </script>
 </body>
 </html>
