@@ -456,13 +456,124 @@ canvas#particles{position:fixed;inset:0;z-index:3;pointer-events:none}
 .cam-capture:hover{transform:translateY(-2px)}
 .cam-cancel{background:rgba(255,255,255,0.05);color:var(--text-2);border:1px solid var(--border)!important}
 
-@media(max-width:1000px){.ai-feed{display:none}}
-@media(max-width:900px){
-  .sidebar{width:100%;border-right:none;border-bottom:1px solid var(--border);max-height:42vh;flex-shrink:0}
-  .workspace{flex-direction:column}
-  .agent-panel{width:calc(100% - 32px);right:16px;bottom:88px;max-height:60vh}
-  .agent-fab{bottom:16px;right:16px}
+/* ═══ TABLET ═══ */
+@media(max-width:1000px){
+  .ai-feed{display:none}
+  .bg-slide{right:20px}
+  .scan-reveal-line{right:20px}
+}
+
+/* ═══ MOBILE ═══ */
+@media(max-width:768px){
+  html,body{overflow:auto;overflow-x:hidden}
+  .shell{height:auto;min-height:100vh;overflow:visible}
+  .workspace{flex-direction:column;overflow:visible}
+
+  /* Sidebar: scrollable column, not fullscreen */
+  .sidebar{
+    width:100%;flex-shrink:0;
+    border-right:none;border-bottom:1px solid var(--border);
+    max-height:none;overflow-y:visible;
+    padding:20px 14px 16px;gap:10px;
+  }
+
+  /* Background slides fill screen on mobile */
+  .bg-slide{left:0;right:0;top:0;bottom:0;border-radius:0;opacity:0}
+  .bg-slide.active{opacity:0.45}
+  .scan-reveal-line{left:0;right:0}
+
+  /* Center typewriter: reposition for mobile */
+  .center-typewriter{
+    position:relative;top:auto;left:auto;transform:none;
+    width:100%;font-size:13px;min-height:40px;
+    padding:12px 16px;z-index:5;
+    display:none; /* hide on mobile to save space */
+  }
+
+  /* Content area */
+  .content{
+    flex:none;padding:14px;overflow-y:visible;min-height:auto;
+  }
+
+  /* Upload hub compact */
+  .upload-hub{margin:0}
+  .hub-inner{padding:16px 14px}
+  .hub-icon{width:46px;height:46px;margin-bottom:10px}
+  .hub-title{font-size:0.8rem}
+
+  /* Hex grid: 4 columns on mobile, tighter */
+  .hex-grid{grid-template-columns:repeat(4,1fr);gap:5px}
+  .hex-cell{padding:10px 4px 8px}
+  .hex-icon{width:28px;height:28px;margin-bottom:4px}
+  .hex-icon svg{width:18px;height:18px}
+  .hex-name{font-size:0.45rem}
+
+  /* Stats bar */
+  .stats-bar{padding:8px 10px;gap:8px}
+  .stat-val{font-size:0.75rem}
+
+  /* Category typing */
+  .category-typing{margin-top:8px;font-size:0.75rem;min-height:20px}
+
+  /* Result panel */
+  .result-hero{flex-direction:column;align-items:center;text-align:center;padding:18px 14px;gap:14px}
+  .conf-circle{width:80px;height:80px}
+  .hero-class{font-size:1.2rem}
+  .hero-class-row{justify-content:center}
   .cards-row{grid-template-columns:1fr}
+
+  /* AI Feed: hidden on mobile */
+  .ai-feed{display:none}
+
+  /* Agent panel: full width mobile */
+  .agent-panel{
+    width:calc(100% - 24px);right:12px;left:12px;
+    bottom:80px;max-height:65vh;border-radius:16px;
+  }
+  .agent-fab{bottom:14px;right:14px;width:58px;height:58px}
+  .agent-fab svg{width:28px;height:28px}
+
+  /* Camera modal */
+  .cam-box{width:95vw;max-width:95vw;padding:14px}
+
+  /* Topbar compact */
+  .topbar{padding:8px 14px;height:auto;min-height:44px}
+  .brand-logo{width:44px;height:44px;min-width:44px}
+  .brand-title{font-size:0.85rem}
+  .brand-ver{font-size:0.45rem;padding:1px 5px}
+
+  /* Preview */
+  .preview-frame img{max-height:160px}
+
+  /* Buttons */
+  .sb-actions{gap:6px}
+  .sb-btn{padding:9px 8px;font-size:0.72rem}
+  .classify-btn{padding:12px;font-size:0.82rem}
+
+  /* Holo banner in sidebar (if visible) */
+  .holo-wrap img{height:120px}
+
+  /* Empty state */
+  .empty-icon-wrap{width:90px;height:90px}
+  .empty-title{font-size:0.85rem}
+  .empty-sub{font-size:0.68rem;max-width:220px}
+}
+
+/* ═══ VERY SMALL PHONES ═══ */
+@media(max-width:380px){
+  .hex-grid{grid-template-columns:repeat(4,1fr);gap:3px}
+  .hex-cell{padding:8px 3px 6px}
+  .hex-icon{width:24px;height:24px}
+  .hex-icon svg{width:16px;height:16px}
+  .hex-name{font-size:0.4rem}
+  .hub-title{font-size:0.72rem}
+  .hub-sub{font-size:0.5rem}
+  .stats-bar{flex-wrap:wrap;gap:6px}
+  .stat-div{display:none}
+  .stat-item{flex:1 1 28%}
+  .brand-logo{width:36px;height:36px;min-width:36px}
+  .brand-title{font-size:0.78rem}
+  .agent-panel{max-height:55vh}
 }
 .category-typing{
   margin-top:14px;
