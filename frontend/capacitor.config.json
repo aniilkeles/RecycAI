@@ -1,0 +1,8 @@
+{
+  "appId": "com.coppesinde.app",
+  "appName": "ÇöpPeşinde!",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
