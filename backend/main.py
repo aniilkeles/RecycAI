@@ -172,3 +172,9 @@ async def health_check():
         "class_names": CLASS_NAMES,
         "device": str(device),
     }
+
+from fastapi.responses import FileResponse
+
+@app.get("/favicon.ico")
+async def favicon():
+    return FileResponse("frontend/favicon.png")
