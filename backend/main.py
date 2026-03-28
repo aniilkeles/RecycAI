@@ -176,6 +176,8 @@ async def health_check():
 from fastapi.responses import FileResponse
 import os
 
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 @app.get("/favicon.ico")
 async def favicon():
-    return FileResponse(os.path.join("frontend", "favicon.png"))
+    return FileResponse(os.path.join(BASE_DIR, "frontend", "favicon.png"))
